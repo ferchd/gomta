@@ -3,14 +3,15 @@
 Stop the source GoMTA instance (or use a read-only filesystem snapshot).
 Example:
  python3 ops/production/backup_restore_drill.py /srv/gomta /secure/backup.tar.gz \
- /srv/gomta-restore-drill --offline --binary /usr/local/bin/gomta
+ /srv/gomta-restore-drill --offline --image ferchd/gomta@sha256:VERIFIED_DIGEST
 The archive contains private keys and mail: store it on encrypted storage.
-Never restore over a live directory. Run as the intended service account.
+Never restore over a live directory. Requires Linux and Docker; use secure storage.
 """
 import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import subprocess
@@ -37,8 +38,10 @@ def main():
     p.add_argument("archive", type=Path)
     p.add_argument("restore", type=Path)
     p.add_argument("--offline", action="store_true", required=True)
-    p.add_argument("--binary", required=True)
+    p.add_argument("--image", required=True, help="verified immutable GoMTA image")
     a = p.parse_args()
+    if not re.fullmatch(r"ferchd/gomta@sha256:[a-f0-9]{64}", a.image):
+        raise ValueError("use a verified immutable image digest")
     src, archive, restore = (x.resolve() for x in (a.source, a.archive, a.restore))
     if not src.is_dir() or not (src / "gomta.yaml").is_file():
         raise ValueError("source must contain gomta.yaml")
@@ -68,10 +71,12 @@ def main():
         raise RuntimeError("restore differs in content or file permissions")
     if archive_hash != digest(archive):
         raise RuntimeError("archive changed during drill")
-    # Reject absolute config references only by running check on an isolated copy;
-    # operator must also ensure the original state is not accessible to the drill.
-    subprocess.run([a.binary, "check", "-config", str(target / "gomta.yaml")],
-                   cwd=target, check=True, timeout=60)
+    # The container can see only the restored state, never the original paths.
+    subprocess.run(["docker", "run", "--rm", "--network", "none", "--read-only",
+                    "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/tmp",
+                    "-v", f"{target}:/var/lib/gomta", a.image,
+                    "check", "-config", "/var/lib/gomta/gomta.yaml"],
+                   check=True, timeout=120)
     print(json.dumps({"archive_sha256": archive_hash, "verified_files": len(before),
                       "restored_path": str(target), "configuration_check": "passed"}, indent=2))
 
