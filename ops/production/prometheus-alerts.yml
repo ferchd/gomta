@@ -1,0 +1,38 @@
+groups:
+  - name: gomta-production
+    rules:
+      - alert: GoMTAProbeMissing
+        expr: absent(gomta_probe_timestamp_seconds) or (time() - gomta_probe_timestamp_seconds > 180)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GoMTA monitoring probe missing or stale"
+      - alert: GoMTAProbeFailed
+        expr: gomta_probe_ok != 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GoMTA readiness, SMTP, queue or disk gate failed"
+      - alert: GoMTACorruptQueue
+        expr: gomta_queue_corrupt > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GoMTA has corrupt spool entries"
+      - alert: GoMTAFailedQueue
+        expr: gomta_queue_failed > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GoMTA has failed messages; investigate securely"
+      - alert: GoMTADiskLow
+        expr: gomta_disk_free_percent < 20
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GoMTA spool disk has less than 20 percent free"
