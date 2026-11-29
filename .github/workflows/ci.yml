@@ -49,6 +49,19 @@ jobs:
       - name: Validate example configuration
         run: /tmp/gomta check -config examples/minimal/gomta.yaml
  
+  production-tools:
+    name: Validate production tools
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Validate Python and shell entry points
+        run: |
+          if [ -d ops/production ]; then
+            python3 -m compileall -q ops/production
+            python3 -m unittest discover -s ops/production -p 'test_*.py'
+            find ops/production -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
+          fi
   windows:
     name: Windows build and tests
     runs-on: windows-latest
